@@ -1,57 +1,96 @@
 # Eco-Ops Command Center
 
-Eco-Ops Command Center is a gamified carbon footprint tracker that transforms daily environmental decisions into a tactical mission. By logging activities, users manage their "Base Health" (HP) and receive actionable, AI-powered insights from their tactical advisor, **APEX**.
+**Gamified sustainability dashboard · React / TypeScript**
 
-## Architecture & Tech Stack
+A secondary software-engineering portfolio project by Rahul Chaudhari. Eco-Ops turns self-reported everyday activities into a tactical base-health score and an optional AI-assisted suggestion. It demonstrates state-driven UI, local persistence, and graceful fallback when a network integration is unavailable.
 
-- **Frontend:** React 18 (TypeScript), Vite
-- **Styling:** Tailwind CSS v4, Framer Motion (for "HP Drama" system animations)
-- **Icons:** Lucide React
-- **Backend / API:** Vercel Serverless Functions (`api/apex-advisor.ts`)
-- **AI Models:** 
-  - Primary: Google Gemini (`gemini-2.5-flash`)
-  - Secondary/Fallback: Groq (`llama3-8b-8192`)
-- **State Management:** React `useReducer` for atomic state transitions
-- **Persistence:** Local Storage (`eco_ops_v1`)
+[Project deployment](https://eco-ops-command-center.vercel.app) · [Source](src/) · [Tests](tests/)
 
-## Key Features
+> [!NOTE]
+> Base Health (HP) is a game score, not a measurement of kilograms of greenhouse-gas emissions, a validated carbon-footprint calculator, or proof of environmental outcomes.
 
-1. **HP Drama System:** Real-time visual feedback based on the user's Base Health, with specific animations (Scan Lines, Screen Flickers, Pulses) based on their threshold (Optimal, Operational, Under Threat, Critical, Destroyed).
-2. **APEX AI Advisor:** Uses Google Gemini (with Groq Llama 3 fallback) to provide hyper-contextual, tactical tips (strictly 2 sentences, under 45 words) based on the user's latest logged activities.
-3. **Resilient Offline Architecture:** If offline or API fails, APEX smoothly falls back to a rotating list of hardcoded environmental tips without breaking the UI.
-4. **Judge Demo Mode:** Instantly injects pre-configured data (62 HP, 3 logs) and puts the system into an isolated "Demo Mode" for rapid review without touching local storage.
+## System overview
 
-## How to Run Locally
-
-1. **Install Dependencies:**
-   ```bash
-   npm install
-   ```
-
-2. **Configure Environment:**
-   Create a `.env.local` file in the root directory and add your API keys:
-   ```env
-   GEMINI_API_KEY=your_gemini_api_key_here
-   GROQ_API_KEY=your_groq_api_key_here
-   ```
-
-3. **Start Development Server:**
-   ```bash
-   npm run dev
-   ```
-
-## Testing
-
-Vitest is configured for unit testing of core business logic utilities:
-
-```bash
-npm run test
+```mermaid
+flowchart LR
+    A["Activity form"] --> B["HP rules and streak engine"]
+    B --> C["React state"]
+    C --> D["Mission dashboard"]
+    C --> E["Browser local storage"]
+    C --> F["Optional APEX request"]
+    F --> G["Vercel serverless function"]
+    G --> H["Gemini / Groq"]
+    H --> G
+    G --> F
+    F --> I["Local fallback tips"]
+    F --> D
+    I --> D
 ```
 
-## Deployment to Vercel
+| Capability | Implementation |
+|---|---|
+| Activity logging | 12 preset activities across transport, food, energy and offsets |
+| Base health | Clamped 0–150 HP, five health states, distance-based game scoring and streaks |
+| Mission history | Newest-first entries, browser local storage with validation and a 100-entry limit |
+| APEX advisor | Server-side provider attempts, client timeout and rotating offline suggestions |
+| Demo mode | Sample session with 62 HP and three logs; does not replace real saved progress |
+| UI | Tailwind CSS, Framer Motion, responsive dashboard, reduced-motion CSS |
 
-This repository is pre-configured for Vercel deployment with `vercel.json` providing custom headers and a strict 15-second serverless timeout configuration.
+## Run locally
+
+Use Node.js 24 and npm.
 
 ```bash
-npx vercel --prod
+git clone https://github.com/Relvixx/Eco-Ops-Command-Center.git
+cd Eco-Ops-Command-Center
+npm ci
+npm run dev
 ```
+
+Open the URL printed by Vite (normally port 3000). The dashboard and offline advisor do **not** require API credentials. Plain Vite serves the frontend only; if the serverless endpoint is unavailable, the client uses local suggestions.
+
+### Optional APEX integration
+
+For Vercel's local serverless runtime, use `vercel dev` with your own configured Vercel project. For deployment, configure optional server-side environment variables in your own project settings. The [environment example](.env.example) documents:
+
+| Variable | Purpose |
+|---|---|
+| `GEMINI_API_KEY` | Primary provider credential |
+| `GROQ_API_KEY` | Secondary provider credential |
+| `GEMINI_MODEL`, `GROQ_MODEL` | Optional model overrides selected for your enabled provider account |
+
+Never expose keys using a `VITE_` prefix or commit secret files. The original provider model defaults are retained for compatibility; live availability is not guaranteed and can be overridden. The advisor sends the base score and up to three recent activity labels/categories/HP changes to the server and configured AI provider. It does not send local log IDs or timestamps.
+
+## Repository map
+
+| Location | Responsibility |
+|---|---|
+| [src/components](src/components/) | Dashboard, activity form, advisor and demo controls |
+| [src/context](src/context/) | Separate live and demo session state |
+| [src/hooks](src/hooks/) | Activity processing and optional advisor requests |
+| [src/utils](src/utils/) | HP scoring, streaks, storage and text processing |
+| [api/apex-advisor.ts](api/apex-advisor.ts) | Serverless request validation and AI provider fallback |
+| [tests](tests/) | Unit and integration checks |
+| [vercel.json](vercel.json) | Deployment headers and function configuration |
+
+## Verification
+
+```bash
+npm run lint
+npm test
+npm run build
+```
+
+The GitHub Actions workflow runs the same checks without provider keys. Tests cover scoring boundaries, date-based streaks, storage migration and newest-first retention, live/demo isolation, explicit reset confirmation, latest-activity advisor requests, offline fallback and serverless input validation. No real provider API requests or deployment verification are required by these checks.
+
+## Scope and limitations
+
+- Browser-local history; no authentication or cross-device synchronization.
+- HP values are illustrative game weights, not standardized emissions factors.
+- AI advice is optional and may be unavailable, inaccurate or delayed; the app has local fallback suggestions. Provider output is displayed as plain text; no guarantees are made about exact word count.
+- The public serverless endpoint needs appropriate rate limiting and abuse controls before production-scale use.
+- The deployment link is the repository's existing configured homepage; its current availability and production provider credentials are not verified by local tests.
+
+---
+
+[Relvixx · Rahul Chaudhari](https://github.com/Relvixx)

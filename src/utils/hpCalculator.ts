@@ -20,7 +20,7 @@ export function applyHPChange(currentHP: number, hpChange: number): number {
 /**
  * Scale an HP change by distance in km.
  * hpChange is per 10km unit. e.g., -6 HP base × 30km = -6 × 3 = -18 HP.
- * Minimum 1 unit (any distance > 0 counts as at least 1 unit).
+ * Fractional units are multiplied proportionally and rounded to an integer.
  * @param baseHPChange — the emission factor's hpChange value
  * @param km — distance in kilometers
  * @returns scaled HP change

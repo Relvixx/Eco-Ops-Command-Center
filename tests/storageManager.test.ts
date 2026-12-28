@@ -100,9 +100,20 @@ describe('storageManager', () => {
 
     const pruned = pruneLogsIfNeeded(state);
     expect(pruned.logs.length).toBe(100);
-    // Should keep the newest (highest indices, assuming push/unshift semantics)
-    // Actually slice(-100) keeps the last 100 items of the array.
-    expect(pruned.logs[0].id).toBe('50'); 
-    expect(pruned.logs[99].id).toBe('149');
+    // The reducer prepends new logs; the array is newest first.
+    expect(pruned.logs[0].id).toBe('0');
+    expect(pruned.logs[99].id).toBe('99');
+    expect(state.logs.length).toBe(150);
+  });
+  it('recovers an interrupted advisor request when restoring saved logs', () => {
+    const state = initState();
+    state.logs = [{
+      id: 'pending', timestamp: new Date().toISOString(), category: 'Food',
+      action: 'Vegan Meal', hpChange: -1, aiTip: '', tipSource: 'fallback',
+    }];
+    saveState(state);
+    const restored = loadState();
+    expect(restored?.logs[0].aiTip).not.toBe('');
+    expect(restored?.logs[0].tipSource).toBe('fallback');
   });
 });

@@ -4,7 +4,7 @@
 // Orchestrates: emission lookup → HP calc → streak → log → dispatch → save
 // ============================================
 
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { useGameContext } from '../context/GameContext';
 import { EMISSION_FACTORS } from '../constants/emissionFactors';
 import { applyHPChange, scaleHPByDistance } from '../utils/hpCalculator';
@@ -22,16 +22,19 @@ export function useGameEngine() {
   const startCooldown = useCallback(() => {
     setCooldownRemaining(3);
     if (cooldownTimer.current) clearInterval(cooldownTimer.current);
+    let remaining = 3;
     cooldownTimer.current = setInterval(() => {
-      setCooldownRemaining((prev) => {
-        if (prev <= 1) {
-          if (cooldownTimer.current) clearInterval(cooldownTimer.current);
-          cooldownTimer.current = null;
-          return 0;
-        }
-        return prev - 1;
-      });
+      remaining -= 1;
+      setCooldownRemaining(remaining);
+      if (remaining <= 0) {
+        if (cooldownTimer.current) clearInterval(cooldownTimer.current);
+        cooldownTimer.current = null;
+      }
     }, 1000);
+  }, []);
+
+  useEffect(() => () => {
+    if (cooldownTimer.current) clearInterval(cooldownTimer.current);
   }, []);
 
   /**
@@ -40,7 +43,7 @@ export function useGameEngine() {
    */
   const submitActivity = useCallback(
     (factorId: string, distanceKm?: number): LogEntry | null => {
-      if (isSubmitting || cooldownRemaining > 0) return null;
+      if (isSubmitting || cooldownRemaining > 0 || cooldownTimer.current) return null;
 
       // Find the emission factor
       let factor: EmissionFactor | undefined;
@@ -56,6 +59,7 @@ export function useGameEngine() {
       }
 
       if (!factor || !category) return null;
+      if (factor.maxInput !== null && (distanceKm === undefined || !Number.isFinite(distanceKm) || distanceKm <= 0 || distanceKm > factor.maxInput)) return null;
 
       setIsSubmitting(true);
 

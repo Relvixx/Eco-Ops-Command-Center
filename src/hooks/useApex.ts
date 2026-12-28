@@ -30,7 +30,10 @@ export function useApex() {
         const res = await fetch('/api/apex-advisor', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ currentHP, recentLogs: recentLogs.slice(0, 3) }),
+          body: JSON.stringify({
+            currentHP,
+            recentLogs: recentLogs.slice(0, 3).map(({ category, action, hpChange }) => ({ category, action, hpChange })),
+          }),
           signal: controller.signal,
         });
 
@@ -42,7 +45,7 @@ export function useApex() {
         const data = await res.json();
 
         // Server signalled fallback
-        if (data.source === 'fallback' || !data.tip) {
+        if (!['gemini', 'groq'].includes(data.source) || typeof data.tip !== 'string' || !data.tip.trim()) {
           return { tip: getNextFallback(), source: 'fallback' };
         }
 

@@ -1,113 +1,107 @@
-// ============================================
-// Game Context — Global State Provider
-// Source: TRD §7.1, Implementation Plan §T3.2
-// useReducer for atomic state transitions
-// ============================================
-
-import React, { createContext, useContext, useReducer, useEffect, useRef, useState } from 'react';
-import type { GameState, GameAction, LogActivityPayload, SetAITipPayload, LoadDemoPayload } from '../types';
+// Game session: keep persistent activity separate from the ephemeral demo.
+import { createContext, useContext, useReducer, useEffect } from 'react';
+import type { ReactNode, Dispatch } from 'react';
+import type { GameState, GameAction } from '../types';
 import { ACTIONS } from '../types';
-import { loadState, saveState, initState } from '../utils/storageManager';
+import { getDemoState } from '../constants/demoData';
+import { loadState, saveState, initState, pruneLogsIfNeeded } from '../utils/storageManager';
 
-// --- Reducer ---
 function gameReducer(state: GameState, action: GameAction): GameState {
   switch (action.type) {
     case ACTIONS.LOG_ACTIVITY: {
-      const p: LogActivityPayload = action.payload;
-      return {
+      const p = action.payload;
+      return pruneLogsIfNeeded({
         ...state,
         baseHealth: p.newHP,
         streak: p.newStreak,
         todayNetHP: p.newTodayNetHP,
         lastActiveDate: p.newLastActiveDate,
         logs: [p.logEntry, ...state.logs],
-      };
+      });
     }
 
     case ACTIONS.SET_AI_TIP: {
-      const p: SetAITipPayload = action.payload;
+      const p = action.payload;
+      if (!state.logs.some((log) => log.id === p.logId)) return state;
       return {
         ...state,
         logs: state.logs.map((log) =>
-          log.id === p.logId
-            ? { ...log, aiTip: p.tip, tipSource: p.tipSource }
-            : log
+          log.id === p.logId ? { ...log, aiTip: p.tip, tipSource: p.tipSource } : log
         ),
       };
     }
 
-    case ACTIONS.LOAD_DEMO: {
-      const p: LoadDemoPayload = action.payload;
-      return { ...p.demoState };
-    }
-
-    case ACTIONS.RESET_BASE: {
+    case ACTIONS.LOAD_DEMO:
+      return pruneLogsIfNeeded(action.payload.demoState);
+    case ACTIONS.RESET_BASE:
       return initState();
-    }
-
-
     default:
       return state;
   }
 }
 
-// --- Context ---
+interface Session {
+  live: GameState;
+  demo: GameState | null;
+}
+
+type SessionAction = GameAction | { type: 'ENTER_DEMO' } | { type: 'EXIT_DEMO' };
+
+function sessionReducer(session: Session, action: SessionAction): Session {
+  if (action.type === 'ENTER_DEMO') {
+    return session.demo ? session : { ...session, demo: getDemoState() };
+  }
+  if (action.type === 'EXIT_DEMO') {
+    return { ...session, demo: null };
+  }
+  // The matching log ID routes delayed AI responses to their original session.
+  if (action.type === ACTIONS.SET_AI_TIP) {
+    return {
+      live: gameReducer(session.live, action),
+      demo: session.demo ? gameReducer(session.demo, action) : null,
+    };
+  }
+  return session.demo
+    ? { ...session, demo: gameReducer(session.demo, action) }
+    : { ...session, live: gameReducer(session.live, action) };
+}
+
 interface GameContextType {
   state: GameState;
-  dispatch: React.Dispatch<GameAction>;
+  dispatch: Dispatch<GameAction>;
   isDemoMode: boolean;
-  setIsDemoMode: (v: boolean) => void;
+  enterDemo: () => void;
+  exitDemo: () => void;
 }
 
 const GameContext = createContext<GameContextType | null>(null);
 
-// --- Provider ---
-export function GameProvider({ children }: { children: React.ReactNode }) {
-  const [state, dispatch] = useReducer(gameReducer, initState());
-  const [isDemoMode, setIsDemoMode] = useState(false);
-  const isBootstrapped = useRef(false);
+export function GameProvider({ children }: { children: ReactNode }) {
+  const [session, dispatch] = useReducer(sessionReducer, undefined, () => ({
+    live: loadState() ?? initState(),
+    demo: null,
+  }));
 
-  // Bootstrap from localStorage on mount
+  // Only live state is persisted, including any delayed live advisor response.
   useEffect(() => {
-    if (isBootstrapped.current) return;
-    isBootstrapped.current = true;
-
-    const saved = loadState();
-    if (saved) {
-      // Restore saved state via LOG_ACTIVITY-like dispatch won't work cleanly,
-      // so we use LOAD_DEMO to restore the full saved state
-      dispatch({ type: ACTIONS.LOAD_DEMO, payload: { demoState: saved } });
-    }
-  }, []);
-
-  // Persist state to localStorage on every change (except demo mode)
-  useEffect(() => {
-    if (!isBootstrapped.current) return;
-    if (!isDemoMode) {
-      saveState(state);
-    }
-  }, [state, isDemoMode]);
-
+    saveState(session.live);
+  }, [session.live]);
 
   return (
-    <GameContext.Provider
-      value={{
-        state,
-        dispatch,
-        isDemoMode,
-        setIsDemoMode,
-      }}
-    >
+    <GameContext.Provider value={{
+      state: session.demo ?? session.live,
+      dispatch,
+      isDemoMode: session.demo !== null,
+      enterDemo: () => dispatch({ type: 'ENTER_DEMO' }),
+      exitDemo: () => dispatch({ type: 'EXIT_DEMO' }),
+    }}>
       {children}
     </GameContext.Provider>
   );
 }
 
-// --- Consumer Hook ---
 export function useGameContext(): GameContextType {
   const context = useContext(GameContext);
-  if (!context) {
-    throw new Error('useGameContext must be used within a GameProvider');
-  }
+  if (!context) throw new Error('useGameContext must be used within a GameProvider');
   return context;
 }
