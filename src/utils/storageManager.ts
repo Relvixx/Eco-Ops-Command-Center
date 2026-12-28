@@ -6,6 +6,7 @@
 
 import type { GameState } from '../types';
 import { HP_DEFAULT, HP_MIN, HP_MAX } from '../constants/hpStates';
+import { FALLBACK_MESSAGES } from '../constants/fallbackMessages';
 
 const STORAGE_KEY = 'eco_ops_v1';
 const CURRENT_SCHEMA_VERSION = 1;
@@ -51,7 +52,7 @@ export function loadState(): GameState | null {
  */
 export function saveState(state: GameState): boolean {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(pruneLogsIfNeeded(state)));
     return true;
   } catch (error) {
     console.error('[STORAGE] Write failed:', (error as Error).message);
@@ -93,17 +94,17 @@ export function migrateIfNeeded(raw: Record<string, unknown>): GameState {
  */
 function validateState(state: GameState): GameState {
   // baseHealth
-  if (typeof state.baseHealth !== 'number' || state.baseHealth < HP_MIN || state.baseHealth > HP_MAX) {
+  if (typeof state.baseHealth !== 'number' || !Number.isFinite(state.baseHealth) || state.baseHealth < HP_MIN || state.baseHealth > HP_MAX) {
     state.baseHealth = HP_DEFAULT;
   }
 
   // streak
-  if (typeof state.streak !== 'number' || state.streak < 0) {
+  if (!Number.isInteger(state.streak) || state.streak < 0) {
     state.streak = 0;
   }
 
   // todayNetHP
-  if (typeof state.todayNetHP !== 'number') {
+  if (!Number.isFinite(state.todayNetHP)) {
     state.todayNetHP = 0;
   }
 
@@ -122,9 +123,15 @@ function validateState(state: GameState): GameState {
       if (!log || typeof log !== 'object') return false;
       if (typeof log.id !== 'string' || log.id.length === 0) return false;
       if (!validCategories.includes(log.category)) return false;
-      if (typeof log.hpChange !== 'number') return false;
+      if (!Number.isFinite(log.hpChange)) return false;
+      if (typeof log.action !== 'string' || typeof log.timestamp !== 'string' ||
+          !Number.isFinite(Date.parse(log.timestamp))) return false;
+      if (typeof log.aiTip !== 'string' ||
+          !['gemini', 'groq', 'fallback'].includes(log.tipSource)) return false;
       return true;
-    });
+    }).map((log) => log.aiTip.trim()
+      ? log
+      : { ...log, aiTip: FALLBACK_MESSAGES[0], tipSource: 'fallback' });
   }
 
   return state;
@@ -135,7 +142,7 @@ function validateState(state: GameState): GameState {
  */
 export function pruneLogsIfNeeded(state: GameState): GameState {
   if (state.logs.length > MAX_LOG_ENTRIES) {
-    state.logs = state.logs.slice(-MAX_LOG_ENTRIES);
+    return { ...state, logs: state.logs.slice(0, MAX_LOG_ENTRIES) };
   }
   return state;
 }

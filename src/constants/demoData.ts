@@ -49,6 +49,6 @@ export function getDemoState(): GameState {
     streak: 2,
     todayNetHP: -18,
     lastActiveDate: new Date().toISOString().split('T')[0],
-    logs: [...DEMO_LOGS],
+    logs: [...DEMO_LOGS].reverse(),
   };
 }

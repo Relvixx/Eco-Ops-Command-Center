@@ -3,50 +3,13 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import Groq from 'groq-sdk';
 
-const SYSTEM_PROMPT = `You are APEX, a Tactical Eco-Advisor AI embedded inside a carbon defense command center called Eco-Ops. Your mission is to help the operator protect their Base Health score.
-
-Rules you MUST follow:
-Respond ONLY with exactly 2 sentences. Never more, never less.
-Sentence 1: Briefly assess the threat level of their recent activity pattern — reference the specific action if possible.
-Sentence 2: Issue ONE concrete, specific, actionable recovery mission for tomorrow — not a vague suggestion.
-Use a sharp, direct, military-strategic tone — like a field commander briefing an operator.
-Never use bullet points, markdown, headers, or any special characters in your response.
-Keep total word count under 45 words.`;
-
-const FALLBACK_MESSAGES = [
-  'Comms link down. Tactical advice offline. Stick to public transport and skip the meat — base will hold.',
-  'Signal corrupted. Default protocol: walk or cycle tomorrow, choose a plant-based meal. Base integrity maintained.',
-  'Transmission jammed. Operational order: reduce vehicle usage by 50% tomorrow to stabilize base health.',
-];
-
-let fallbackIdx = 0;
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-function getNextFallback(): string {
-  return FALLBACK_MESSAGES[fallbackIdx++ % FALLBACK_MESSAGES.length];
-}
-
-function sanitize(text: string): string {
-  if (typeof text !== 'string') return '';
-  return text
-    .replace(/<[^>]*>/g, '')
-    .replace(/[*_`#~|]/g, '')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/\n{2,}/g, ' ')
-    .replace(/\n/g, ' ')
-    .trim()
-    .slice(0, 300);
-}
-
-function buildUserPrompt(currentHP: number, recentLogs: Array<{category: string; action: string; hpChange: number}>): string {
-  const logSummary = recentLogs
-    .slice(0, 3)
-    .map((l, i) => `${i + 1}. ${l.category}: ${l.action} (HP ${l.hpChange > 0 ? '+' : ''}${l.hpChange})`)
-    .join(', ');
-  return `Operator Status Report: Base Health is currently ${currentHP}%. Recent Activity Log: ${logSummary || 'No recent activity'}. Assess and issue recovery orders.`;
-}
+import { SYSTEM_PROMPT, buildUserPrompt } from '../src/utils/promptBuilder';
+import { sanitize } from '../src/utils/sanitizer';
+import { EMISSION_FACTORS } from '../src/constants/emissionFactors';
+import type { Category } from '../src/types';
 
 function isValidRequest(currentHP: unknown, recentLogs: unknown): boolean {
-  if (typeof currentHP !== 'number') return false;
+  if (typeof currentHP !== 'number' || !Number.isFinite(currentHP)) return false;
   if (currentHP < 0 || currentHP > 150) return false;
   if (!Array.isArray(recentLogs)) return false;
   if (recentLogs.length === 0 || recentLogs.length > 3) return false;
@@ -58,7 +21,8 @@ function isValidRequest(currentHP: unknown, recentLogs: unknown): boolean {
       typeof log.action === 'string' &&
       log.action.length <= 100 &&
       validCats.includes(log.category as string) &&
-      typeof log.hpChange === 'number'
+      EMISSION_FACTORS[log.category as Category].some((factor) => factor.label === log.action) &&
+      typeof log.hpChange === 'number' && Number.isFinite(log.hpChange) && Math.abs(log.hpChange) <= 1250
     );
   });
 }
@@ -83,7 +47,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     try {
       const genAI = new GoogleGenerativeAI(geminiKey);
       const model = genAI.getGenerativeModel(
-        { model: 'gemini-1.5-flash' },
+        { model: process.env.GEMINI_MODEL || 'gemini-1.5-flash' },
         { timeout: 10000 }
       );
       const chat = model.startChat({
@@ -108,7 +72,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     try {
       const groq = new Groq({ apiKey: groqKey });
       const completion = await groq.chat.completions.create({
-        model: 'llama3-8b-8192',
+        model: process.env.GROQ_MODEL || 'llama3-8b-8192',
         messages: [
           { role: 'system', content: SYSTEM_PROMPT },
           { role: 'user', content: userPrompt },
@@ -125,7 +89,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
   }
 
-  // Attempt 3: Hardcoded fallback
-  console.warn('[APEX] All providers failed — returning hardcoded fallback');
+  // Attempt 3: Tell client to display its own offline fallback
+  console.warn('[APEX] All providers failed — triggering client fallback');
   return res.status(503).json({ error: 'All AI providers unavailable', source: 'fallback' });
 }

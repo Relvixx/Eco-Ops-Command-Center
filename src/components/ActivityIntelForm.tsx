@@ -12,7 +12,7 @@ import { useGameEngine } from '../hooks/useGameEngine';
 import { useApex } from '../hooks/useApex';
 import { useGameContext } from '../context/GameContext';
 import { ACTIONS } from '../types';
-import { getHPState } from '../utils/hpCalculator';
+import { applyHPChange, getHPState } from '../utils/hpCalculator';
 import { HP_STATE_CONFIG } from '../constants/hpStates';
 import type { Category } from '../types';
 
@@ -36,7 +36,7 @@ export default function ActivityIntelForm() {
     ? EMISSION_FACTORS[selectedCategory].find((f) => f.id === selectedFactorId)
     : null;
 
-  const needsDistance = selectedFactor?.maxInput !== null;
+  const needsDistance = selectedFactor != null && selectedFactor.maxInput !== null;
   const distanceValue = parseFloat(distance);
 
   // Can submit?
@@ -67,7 +67,7 @@ export default function ActivityIntelForm() {
       if (value && (isNaN(num) || num <= 0)) {
         setDistanceError('Enter a valid distance');
       } else if (num > 500) {
-        setDistanceError('Max 500 km per day');
+        setDistanceError('Max 500 km per activity');
       } else {
         setDistanceError('');
       }
@@ -83,7 +83,7 @@ export default function ActivityIntelForm() {
 
     if (logEntry) {
       // Fire AI call (non-blocking)
-      fetchTip(state.baseHealth, [...state.logs, logEntry]).then((res: { tip: string; source: 'gemini' | 'groq' | 'fallback' }) => {
+      fetchTip(applyHPChange(state.baseHealth, logEntry.hpChange), [logEntry, ...state.logs]).then((res: { tip: string; source: 'gemini' | 'groq' | 'fallback' }) => {
         dispatch({
           type: ACTIONS.SET_AI_TIP,
           payload: { logId: logEntry.id, tip: res.tip, tipSource: res.source },

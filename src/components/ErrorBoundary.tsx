@@ -1,4 +1,5 @@
-import { Component, type ReactNode } from 'react';
+import { Component, type ReactNode, type ErrorInfo } from 'react';
+import { clearState } from '../utils/storageManager';
 
 interface Props {
   children: ReactNode;
@@ -16,17 +17,15 @@ export class ErrorBoundary extends Component<Props, State> {
     return { hasError: true, error };
   }
 
-  componentDidCatch(error: Error, info: { componentStack: string }) {
+  componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('[ErrorBoundary] Render error caught:', error, info);
   }
 
   handleRestart = () => {
-    try {
-      localStorage.removeItem('eco_ops_v1');
-    } catch {
-      // ignore
+    if (window.confirm('Clear saved activity data and restart?')) {
+      clearState();
+      window.location.reload();
     }
-    window.location.reload();
   };
 
   render() {
